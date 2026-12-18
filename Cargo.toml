@@ -1,0 +1,21 @@
+[package]
+name = "inih-rs"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.70"
+description = "Safe, idiomatic Rust port of inih (INI Not Invented Here)"
+license = "BSD-3-Clause"
+publish = false
+
+[lib]
+name = "inih_rs"
+path = "src/lib.rs"
+
+[features]
+default = []
+# Compile the original C parser as a test oracle (needs a C compiler).
+c-oracle = []
+
+[[example]]
+name = "bench"
+required-features = ["c-oracle"]
