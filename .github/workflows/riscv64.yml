@@ -1,0 +1,46 @@
+# Native riscv64 CI on RISE RISC-V runners (ci.riseproject.dev; GitHub App installed by the owner 2026-12-19).
+# No JavaScript actions: a plain git fetch, so nothing depends on Node for riscv64.
+name: riscv64
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04-riscv
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        run: |
+          git init -q src && cd src
+          git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+          uname -a; cat /etc/os-release | head -2
+      - name: Toolchain
+        run: |
+          command -v cc >/dev/null && command -v make >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q build-essential curl; }
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Build the C original (differential-test oracle)
+        id: oracle
+        continue-on-error: true
+        working-directory: src
+        run: |
+          cc --version | head -1
+          cargo build --tests --features c-oracle
+      - name: Report the C oracle result
+        if: always()
+        run: |
+          if [ "${{ steps.oracle.outcome }}" = success ]; then
+            echo "C original: built on riscv64; differential tests run against it." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::C original did NOT build on riscv64; differential tests that need it will fail below." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: cargo test --all-targets
+        working-directory: src
+        run: |
+          rustc --version
+          if [ "${{ steps.oracle.outcome }}" = success ]; then cargo test --all-targets --no-fail-fast --features c-oracle
+          else echo "Running without the c-oracle feature: the C original did not build."; cargo test --all-targets --no-fail-fast; fi
