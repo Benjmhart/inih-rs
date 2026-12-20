@@ -169,7 +169,8 @@ struct Hub {
 ///
 /// `INIH_ORACLE_DIR` (honoured by `build.rs` too) is read first; otherwise the
 /// oracles are built in-place with the crate's `c-oracle` feature and located
-/// under the crate's `target/` directory, where `build.rs` writes them.
+/// under the crate's `target/` directory (build.rs writes them to OUT_DIR there;
+/// a set `CARGO_TARGET_DIR` moves them, so set `INIH_ORACLE_DIR` then).
 fn oracle_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("INIH_ORACLE_DIR") {
         return PathBuf::from(dir);
