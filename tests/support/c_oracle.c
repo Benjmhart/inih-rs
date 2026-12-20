@@ -149,6 +149,24 @@ int main(int argc, char* argv[])
         free(buf);
         return 0;
     }
+    if (strcmp(mode, "interact") == 0) {
+        char line[64];
+        setvbuf(stdout, NULL, _IOLBF, 0);
+        while (fgets(line, sizeof(line), stdin)) {
+            size_t n = (size_t)strtoul(line, NULL, 10);
+            char* buf = (char*)malloc(n + 1);
+            if (!buf)
+                return 4;
+            if (n > 0 && fread(buf, 1, n, stdin) != n) {
+                free(buf);
+                return 5;
+            }
+            buf[n] = '\0';
+            printf("R %d\n", ini_parse_string_length(buf, n, handler, NULL));
+            free(buf);
+        }
+        return 0;
+    }
     if (strcmp(mode, "count") == 0) {
         size_t len = 0;
         char* buf = read_all(&len);

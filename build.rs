@@ -31,14 +31,32 @@ fn main() {
     }
 
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR")).join("inih-oracle");
+    // Keep the oracles out of the source tree: OUT_DIR by default, with an
+    // INIH_ORACLE_DIR override so callers (and the fuzz target) can choose a
+    // stable, known location.
+    let out_dir = env::var_os("INIH_ORACLE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR")).join("inih-oracle")
+        });
     std::fs::create_dir_all(&out_dir).expect("create oracle directory");
 
     println!("cargo:rerun-if-changed=upstream/ini.c");
     println!("cargo:rerun-if-changed=upstream/ini.h");
     println!("cargo:rerun-if-changed=tests/support/c_oracle.c");
+    println!("cargo:rerun-if-env-changed=INIH_ORACLE_DIR");
+    println!("cargo:rerun-if-env-changed=CC");
+    println!("cargo:rerun-if-env-changed=CFLAGS");
 
     let cc = env::var("CC").unwrap_or_else(|_| "cc".to_string());
+    // CFLAGS is appended (whitespace-split) so callers can inject extra flags
+    // without editing the crate.
+    let cflags: Vec<String> = env::var("CFLAGS")
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+
     let ini_c = manifest.join("upstream/ini.c");
     let oracle_c = manifest.join("tests/support/c_oracle.c");
 
@@ -48,7 +66,8 @@ fn main() {
         cmd.arg("-std=c99")
             .arg("-O2")
             .arg("-Wall")
-            .arg("-DINI_HANDLER_LINENO=1");
+            .arg("-DINI_HANDLER_LINENO=1")
+            .args(&cflags);
         for flag in *extra {
             cmd.arg(flag);
         }

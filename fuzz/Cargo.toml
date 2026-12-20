@@ -1,0 +1,22 @@
+[package]
+name = "inih-rs-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+inih-rs = { path = "..", features = ["c-oracle"] }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "differential"
+path = "fuzz_targets/differential.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+panic = "abort"
