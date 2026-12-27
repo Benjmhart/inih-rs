@@ -462,14 +462,14 @@ pub fn split_many_dumps(output: &str, expected_count: usize) -> Vec<&str> {
         let line = raw_line.trim_end_matches('\n');
         if let Some(idx_str) = line.strip_prefix("C ") {
             let idx: usize = idx_str.parse().expect("case index");
+            if let Some(start) = current_start {
+                slices.push(&output[start..offset]);
+            }
             assert_eq!(
                 idx,
                 slices.len(),
                 "out-of-order case index in oracle output"
             );
-            if let Some(start) = current_start {
-                slices.push(&output[start..offset]);
-            }
             current_start = Some(offset + raw_line.len());
         }
         offset += raw_line.len();
