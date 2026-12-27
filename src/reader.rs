@@ -63,7 +63,7 @@ impl<R: BufRead> ReaderLineReader<R> {
 
 impl<R: BufRead> LineReader for ReaderLineReader<R> {
     fn read_line(&mut self, buf: &mut [u8]) -> Option<usize> {
-        if buf.len() < 2 {
+        if self.error.is_some() || buf.len() < 2 {
             return None;
         }
         let mut n = 0usize;
@@ -71,7 +71,6 @@ impl<R: BufRead> LineReader for ReaderLineReader<R> {
             let mut hit_newline = false;
             let mut used = 0usize;
             let mut at_eof = false;
-            let mut failed = false;
             {
                 match self.inner.fill_buf() {
                     Ok(available) => {
@@ -96,12 +95,9 @@ impl<R: BufRead> LineReader for ReaderLineReader<R> {
                             continue;
                         }
                         self.error = Some(e);
-                        failed = true;
+                        return None;
                     }
                 }
-            }
-            if failed {
-                break;
             }
             if at_eof {
                 break;

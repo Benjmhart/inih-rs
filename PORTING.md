@@ -71,9 +71,11 @@ for byte.
 | Test file | What it does | Tests |
 | --- | --- | --- |
 | `tests/upstream_baselines.rs` | Port of `tests/unittest.c`, `unittest_string.c`, `unittest_alloc.c`, `unittest_file_error.c` with exactly their printf formats, compared against the **checked-in upstream baselines** `baseline_*.txt` (16 configurations) | 16 |
-| `tests/diff_c.rs` | Differential: C oracle vs Rust on the 13 upstream `.ini` files and 49 edge cases, for all 11 inih configurations, plus `ini_parse()` open/read errors and a directory as input | 4 |
-| `tests/property.rs` | 700 generated inputs (LCG, no dependencies) with NUL bytes, BOM bytes, high bytes, CR/LF/VT/FF and 150-270 byte runs, compared byte for byte against the C oracle in 4 configurations; plus native-API invariants | 5 |
+| `tests/diff_c.rs` | Differential (`c-oracle`): C oracle vs Rust on the 12 upstream `.ini` files in `upstream/tests/` and 49 edge cases, for all 11 inih configurations, plus `ini_parse()` open/read errors and a directory as input | 4 |
+| `tests/property.rs` | 300 distinct generated inputs (fixed-seed LCG reused across calls, no dependencies: 300 on `default` and the first 200 on 3 other configurations) with NUL bytes, BOM bytes, high bytes, CR/LF/VT/FF and 150-270 byte runs, compared byte for byte against the C oracle (4 `c-oracle` tests); plus 1 pure-Rust native-API invariants test | 5 |
 | `tests/native_api.rs` | Rust API behaviour, the documented differences, and preserved quirks | 17 |
+| `tests/audit_gaps.rs` | Differential (`c-oracle`): all 14 upstream `.ini` files (12 in `upstream/tests/`, `upstream/examples/test.ini`, `upstream/fuzzing/testcases/case1.ini`) on `parse_bytes` and `parse_reader`, `c_compat::parse_file`/`parse_str`, all `native::*` entry points, extra `Config` options across 19 configurations, all 4 handler rejection sites, and mid-line read errors | 8 |
+| `tests/audit_differential.rs` | Differential (`c-oracle`): fixed-seed 57,000-case suite (3,000 per configuration across 19 configurations) comparing `parse_bytes`, `parse_reader`, `parse_str`, `native::parse_reader_with`, `native::parse_str_with`, plus 228 disk-backed `parse_file`/`native::parse_file_with` checks spread across the generated set | 1 |
 
 The upstream baselines are the strongest check: 15 of the 16 upstream baseline
 files are reproduced exactly, including `baseline_handler_lineno.txt`,
@@ -87,7 +89,9 @@ The oracle prints each handler call as
 `E <len>:<hex section> <len>:<hex name|-> <len>:<hex value|-> <lineno>` and the
 final code as `R <code>`. `tests/support/mod.rs` prints the same format from the
 Rust side. The comparison is therefore on raw bytes, line numbers and codes -
-not on a re-parse of a human-readable dump.
+not on a re-parse of a human-readable dump. Under `--features c-oracle`,
+`tests/audit_gaps.rs` and `tests/audit_differential.rs` also compile
+`upstream/ini.c` with `tests/support/audit_oracle.c` across 19 configurations.
 
 ## 4. Behaviour differences
 
@@ -103,7 +107,7 @@ differential and baseline tests pass.
 | 4 | "New section" calls are not part of `Entry` | The native API models `name=value` pairs; the C-style callback still sees the events | `difference_new_section_events_are_c_compat_only` |
 | 5 | `Config` with `max_line < 2` panics | C reads `line[-1]` and loops forever on `fgets` with size 1 (undefined behaviour) | `difference_invalid_config_panics` |
 | 6 | No `extern "C"` ABI | Calling a C callback through a function pointer needs `unsafe`, and the crate forbids it. `c_compat` keeps the shape and the semantics instead, and is what the differential tests prove equal | all of `diff_c.rs` |
-| 7 | One memory strategy | `INI_USE_STACK`, `INI_INITIAL_ALLOC`, `INI_ALLOW_REALLOC` and `INI_CUSTOM_ALLOCATOR` only choose how the line buffer is allocated; the parse result equals the stack variant with the same `max_line` | `baseline_heap`, `baseline_heap_max_line`, `baseline_heap_realloc`, `baseline_heap_realloc_max_line`, `baseline_heap_string`, `baseline_alloc_parse_output` |
+| 7 | One memory strategy | The port models the stack variant | `baseline_heap`, `baseline_heap_max_line`, `baseline_heap_realloc`, `baseline_heap_realloc_max_line`, `baseline_heap_string`, `baseline_alloc_parse_output` |
 | 8 | Line numbers are always available | inih only reports them with `-DINI_HANDLER_LINENO=1` | every test that checks `lineno` |
 
 Quirks that look like bugs but are inih behaviour, kept on purpose and covered
@@ -120,7 +124,7 @@ default); a name without a value is an error unless `allow_no_value` is on.
 * `src/lib.rs` starts with `#![forbid(unsafe_code)]`. `forbid` cannot be
   overridden by an inner attribute, so the compiler rejects any `unsafe` block,
   function or trait in the crate. `build.rs` and every test file carry the same
-  attribute (8 attributes in total).
+  attribute (9 attributes in total).
 * A grep for the word `unsafe` in `src/`, `tests/`, `examples/` and `build.rs`
   finds only doc comments and the `forbid` attributes:
 
@@ -134,7 +138,10 @@ src/lib.rs:34:#![forbid(unsafe_code)]
 tests/upstream_baselines.rs:8:#![forbid(unsafe_code)]
 tests/property.rs:9:#![forbid(unsafe_code)]
 tests/native_api.rs:3:#![forbid(unsafe_code)]
+tests/audit_gaps.rs:10:#![forbid(unsafe_code)]
+tests/audit_differential.rs:10:#![forbid(unsafe_code)]
 tests/diff_c.rs:11:#![forbid(unsafe_code)]
+tests/support/audit.rs:2:#![forbid(unsafe_code)]
 build.rs:6:#![forbid(unsafe_code)]
 ```
 
@@ -189,9 +196,10 @@ cargo run --release --features c-oracle --example bench
 Last run results:
 
 * `cargo test`: pass, 34 tests + 1 doctest (17 `native_api`, 1 native
-  `property`, 16 `upstream_baselines`); `diff_c` runs 0 tests, so **0** C
-  comparisons.
-* `cargo test --features c-oracle`: pass, 43 tests + 1 doctest (4 `diff_c`,
-  17 `native_api`, 5 `property`, 16 `upstream_baselines`).
+  `property`, 16 `upstream_baselines`); `diff_c`, `audit_gaps`, and
+  `audit_differential` run 0 tests, so **0** C comparisons.
+* `cargo test --features c-oracle`: pass, 51 tests + 1 doctest (1
+  `audit_differential`, 8 `audit_gaps`, 4 `diff_c`, 17 `native_api`, 5
+  `property`, 16 `upstream_baselines`).
 * `cargo clippy --all-targets --features c-oracle -- -D warnings`: pass, no
   warnings.

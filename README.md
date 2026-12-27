@@ -49,7 +49,7 @@ cargo run --release --features c-oracle --example bench
 Plain `cargo test` runs 0 comparisons against the C parser: it needs no C
 compiler and only runs the pure-Rust tests. `cargo test --features c-oracle` is
 the differential run. It compiles the unmodified `upstream/ini.c` once per inih
-configuration (11 binaries, `-O2`) and compares the two parsers byte for byte.
+configuration (11 binaries via `build.rs` and 19 in the audit suite, `-O2`) and compares the two parsers byte for byte.
 
 `upstream/` is the unmodified upstream source at tag r63, kept for reference
 and used as the test fixture and as the C side of the differential tests.

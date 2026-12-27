@@ -126,8 +126,7 @@ pub(crate) fn parse<R: LineReader + ?Sized, S: Sink>(
         }
 
         let mut start = 0usize;
-        // BOM check; inih reads start[1] and start[2] past the NUL, but those
-        // bytes are never 0xBB/0xBF after a NUL, so the length guard matches.
+        // BOM check.
         if cfg.allow_bom
             && lineno == 1
             && offset >= 3
