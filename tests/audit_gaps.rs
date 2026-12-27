@@ -1,10 +1,12 @@
-//! Unconditional differential tests closing the gaps found during the audit
-//! of the existing test suite.
+//! Differential tests closing the gaps found during the audit of the existing
+//! test suite.
 //!
-//! Unlike `tests/diff_c.rs`, this test crate is NOT gated behind
-//! `#[cfg(feature = "c-oracle")]`: it compiles and runs the unmodified
-//! `upstream/ini.c` oracle on every `cargo test` run and fails loudly if the
-//! C compiler is missing or fails.
+//! Run with: `cargo test --features c-oracle`. Without that feature this test
+//! crate is empty, so a plain `cargo test` needs no C compiler. When
+//! `c-oracle` is enabled, it compiles and runs the unmodified `upstream/ini.c`
+//! oracle and fails loudly if the C compiler is missing or any oracle
+//! invocation fails.
+#![cfg(feature = "c-oracle")]
 #![forbid(unsafe_code)]
 
 #[path = "support/audit.rs"]

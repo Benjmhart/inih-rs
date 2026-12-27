@@ -1,4 +1,4 @@
-//! Shared helpers for the unconditional differential audit tests.
+//! Shared helpers for the differential audit tests (`--features c-oracle`).
 #![forbid(unsafe_code)]
 #![allow(dead_code)]
 

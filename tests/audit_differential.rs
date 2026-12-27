@@ -2,8 +2,11 @@
 //! against the unmodified `upstream/ini.c` oracle across all 19 configurations
 //! and all public entry points.
 //!
-//! Runs unconditionally on `cargo test` (no feature gate) and fails loudly if
-//! the C compiler is unavailable or any oracle invocation fails.
+//! Run with: `cargo test --features c-oracle`. Without that feature this test
+//! crate is empty, so a plain `cargo test` needs no C compiler. When
+//! `c-oracle` is enabled, it fails loudly if the C compiler is unavailable or
+//! any oracle invocation fails.
+#![cfg(feature = "c-oracle")]
 #![forbid(unsafe_code)]
 
 #[path = "support/audit.rs"]
