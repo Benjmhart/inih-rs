@@ -131,7 +131,7 @@ fn gen_structured(rng: &mut Rng) -> Vec<u8> {
                 out.extend_from_slice(&gen_token(rng, 20));
                 if rng.below(4) == 0 {
                     out.push(*rng.pick(WHITESPACE_BYTES));
-                    out.push(*rng.pick(&[b';', b'#', b'!']));
+                    out.push(*rng.pick(b";#!"));
                     out.extend_from_slice(&gen_token(rng, 10));
                 }
             }
@@ -144,7 +144,7 @@ fn gen_structured(rng: &mut Rng) -> Vec<u8> {
                 out.extend_from_slice(&gen_token(rng, 18));
                 if rng.below(4) == 0 {
                     out.push(b' ');
-                    out.push(*rng.pick(&[b';', b'#', b'!']));
+                    out.push(*rng.pick(b";#!"));
                     out.extend_from_slice(b" c");
                 }
             }
@@ -153,7 +153,7 @@ fn gen_structured(rng: &mut Rng) -> Vec<u8> {
                 if rng.below(3) == 0 {
                     out.push(*rng.pick(WHITESPACE_BYTES));
                 }
-                out.push(*rng.pick(&[b';', b'#', b'!']));
+                out.push(*rng.pick(b";#!"));
                 out.extend_from_slice(&gen_token(rng, 16));
             }
             8 => {
@@ -302,7 +302,7 @@ fn gen_boundary(rng: &mut Rng, cfg: &Config) -> Vec<u8> {
         }
         3 => {
             // Repeated delimiters (deep brackets / equals / colons / semicolons).
-            let ch = *rng.pick(&[b'[', b']', b'=', b':', b';', b'#', b' ']);
+            let ch = *rng.pick(b"[]=:;# ");
             out.extend(std::iter::repeat(ch).take(target.max(64)));
         }
         4 => {
