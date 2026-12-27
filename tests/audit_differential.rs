@@ -26,6 +26,9 @@ const SEED: u64 = 0x517c_c1b7_2722_0a95;
 const CASES_PER_VARIANT: usize = 3_000;
 const MIN_TOTAL_CASES: usize = 50_000;
 const MAX_SINGLE_INPUT: Duration = Duration::from_secs(1);
+const FILE_CHECK_STRIDE: usize = 250;
+const FILE_CHECK_OFFSET: usize = 25;
+const FILE_CHECKS_PER_VARIANT: usize = CASES_PER_VARIANT / FILE_CHECK_STRIDE; // 12
 
 /// Deterministic SplitMix64 PRNG (no external dependencies).
 struct Rng(u64);
@@ -425,9 +428,8 @@ fn differential_fuzz_all_variants_and_entry_points() {
             let mut total_str_checks = 0usize;
             let mut total_native_checks = 0usize;
             let mut total_file_checks = 0usize;
-            let mut skipped_non_utf8_converted_to_lossy = 0usize;
-            let skipped_oracle_error = 0usize;
-            let skipped_other = 0usize;
+            let mut total_file_check_events = 0usize;
+            let mut non_utf8_lossy_rechecked = 0usize;
 
             let tmp_dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
                 .join(format!("audit-fuzz-files-{}", std::process::id()));
@@ -535,14 +537,14 @@ fn differential_fuzz_all_variants_and_entry_points() {
                             total_str_checks += 1;
                         }
                         Err(_) => {
-                            skipped_non_utf8_converted_to_lossy += 1;
+                            non_utf8_lossy_rechecked += 1;
                             lossy_batch.push((idx, String::from_utf8_lossy(input).into_owned()));
                         }
                     }
 
                     // Spot-check file-backed entry points (parse_file & native::parse_file_with)
-                    // against C ini_parse() on a deterministic slice per variant.
-                    if idx < 12 {
+                    // against C ini_parse() across a deterministic spread of indices per variant.
+                    if idx % FILE_CHECK_STRIDE == FILE_CHECK_OFFSET {
                         let path = tmp_dir.join(format!("{}_{idx}.ini", variant.name));
                         std::fs::write(&path, input).expect("write fuzz temp file");
                         let path_str = path.to_str().expect("utf8 temp path");
@@ -567,6 +569,10 @@ fn differential_fuzz_all_variants_and_entry_points() {
                                 hex_encode(input)
                             ),
                         );
+                        total_file_check_events += c_disk
+                            .lines()
+                            .filter(|line| line.starts_with("E "))
+                            .count();
                         total_file_checks += 1;
                     }
 
@@ -609,13 +615,11 @@ fn differential_fuzz_all_variants_and_entry_points() {
             }
 
             let elapsed = started.elapsed();
-            let total_skipped = skipped_oracle_error + skipped_other;
             println!(
                 "audit_differential: seed={SEED:#x} variants={} total_cases={total_cases} \
                  str_checks={total_str_checks} native_checks={total_native_checks} \
-                 file_checks={total_file_checks} non_utf8_lossy_rechecked={skipped_non_utf8_converted_to_lossy} \
-                 skipped_oracle_error={skipped_oracle_error} skipped_other={skipped_other} \
-                 elapsed={elapsed:.2?}",
+                 file_checks={total_file_checks} file_check_events={total_file_check_events} \
+                 non_utf8_lossy_rechecked={non_utf8_lossy_rechecked} elapsed={elapsed:.2?}",
                 variants.len()
             );
 
@@ -628,16 +632,15 @@ fn differential_fuzz_all_variants_and_entry_points() {
                 "every case must be checked via parse_str (direct or lossy UTF-8)"
             );
             assert_eq!(total_native_checks, total_cases);
-            let max_skip = (total_cases * 2) / 100;
-            assert!(
-                skipped_oracle_error < max_skip,
-                "skipped_oracle_error={skipped_oracle_error} >= 2% ({max_skip})"
+            assert_eq!(
+                total_file_checks,
+                variants.len() * FILE_CHECKS_PER_VARIANT,
+                "unexpected file check count"
             );
             assert!(
-                skipped_other < max_skip,
-                "skipped_other={skipped_other} >= 2% ({max_skip})"
+                total_file_check_events > 0,
+                "file checks must compare real event streams"
             );
-            assert_eq!(total_skipped, 0, "unexpected skipped cases: {total_skipped}");
             // Note: remove temp dir best-effort after assertions succeed.
             let _ = std::fs::remove_dir_all(&tmp_dir);
         })
