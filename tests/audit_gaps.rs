@@ -396,3 +396,129 @@ fn documented_differences_and_string_cases_against_live_c() {
         assert_eq!(r_out, c_out, "unittest_string case {name}");
     }
 }
+
+struct FailingReader {
+    chunks: Vec<std::io::Result<Vec<u8>>>,
+    pos: usize,
+    polls_after_error: usize,
+    saw_error: bool,
+}
+
+impl FailingReader {
+    fn new(chunks: Vec<std::io::Result<Vec<u8>>>) -> Self {
+        Self {
+            chunks,
+            pos: 0,
+            polls_after_error: 0,
+            saw_error: false,
+        }
+    }
+}
+
+impl std::io::Read for FailingReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.saw_error {
+            self.polls_after_error += 1;
+        }
+        if self.pos >= self.chunks.len() {
+            return Ok(0);
+        }
+        match &self.chunks[self.pos] {
+            Ok(data) => {
+                let n = data.len().min(buf.len());
+                buf[..n].copy_from_slice(&data[..n]);
+                self.pos += 1;
+                Ok(n)
+            }
+            Err(err) => {
+                self.saw_error = true;
+                self.pos += 1;
+                Err(std::io::Error::new(err.kind(), err.to_string()))
+            }
+        }
+    }
+}
+
+/// Regression test for mid-line I/O read errors in `ReaderLineReader`:
+/// match C `fgets()`/`ini_parse_file()` behaviour by discarding a partial line
+/// interrupted by a read error and stopping after the first error.
+#[test]
+fn midline_read_error_matches_c_fgets() {
+    use std::fmt::Write as _;
+    use std::io::{Error, ErrorKind};
+
+    // Case A: partial line bytes followed by EIO then a second error.
+    let prefix = b"[s]\na=1".to_vec();
+    let c_out = run_oracle("default", &["cookie_err"], &prefix);
+    assert_eq!(c_out, "R -3\n");
+
+    let mut actual = String::new();
+    let reader_a = FailingReader::new(vec![
+        Ok(prefix.clone()),
+        Err(Error::new(ErrorKind::Other, "eio")),
+        Err(Error::new(ErrorKind::BrokenPipe, "second")),
+    ]);
+    let code = c_compat::parse_reader(reader_a, &Config::default(), |event| {
+        let _ = writeln!(
+            actual,
+            "E {}:{} {}:{} {}:{} {}",
+            event.section.len(),
+            hex_encode(event.section),
+            event.name.map_or(0, |n| n.len()),
+            event.name.map_or_else(String::new, hex_encode),
+            event.value.map_or(0, |v| v.len()),
+            event.value.map_or_else(String::new, hex_encode),
+            event.lineno
+        );
+        true
+    });
+    let _ = writeln!(actual, "R {code}");
+    assert_eq!(actual, c_out, "mid-line read error must match C fgets()");
+
+    let mut native_reader = FailingReader::new(vec![
+        Ok(prefix),
+        Err(Error::new(ErrorKind::Other, "eio")),
+        Err(Error::new(ErrorKind::BrokenPipe, "second")),
+    ]);
+    let err = native::parse_reader_with(&mut native_reader, &Config::default())
+        .expect_err("mid-line read error must return Err");
+    assert_eq!(
+        err.kind(),
+        ErrorKind::Other,
+        "must preserve the first read error"
+    );
+    assert_eq!(
+        native_reader.polls_after_error, 0,
+        "reader must not be polled again after returning a read error"
+    );
+
+    // Case B: full line buffer (19 bytes for max_line=20, no newline), then EIO
+    // while draining the abyss tail.
+    let full_buf = b"k=01234567890123456".to_vec();
+    let max20 = Config {
+        max_line: 20,
+        ..Config::default()
+    };
+    let c_abyss = run_oracle("maxline20", &["cookie_err"], &full_buf);
+    let mut actual_abyss = String::new();
+    let reader_b = FailingReader::new(vec![Ok(full_buf), Err(Error::new(ErrorKind::Other, "eio"))]);
+    let code_b = c_compat::parse_reader(reader_b, &max20, |event| {
+        let _ = writeln!(
+            actual_abyss,
+            "E {}:{} {}:{} {}:{} {}",
+            event.section.len(),
+            hex_encode(event.section),
+            event.name.map_or(0, |n| n.len()),
+            event.name.map_or_else(String::new, hex_encode),
+            event.value.map_or(0, |v| v.len()),
+            event.value.map_or_else(String::new, hex_encode),
+            event.lineno
+        );
+        true
+    });
+    let _ = writeln!(actual_abyss, "R {code_b}");
+    assert_eq!(
+        actual_abyss, c_abyss,
+        "abyss read error must match C fgets()"
+    );
+}
